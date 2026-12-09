@@ -1,0 +1,13 @@
+{
+  "name": "ambient-lyric-cast-server",
+  "version": "1.0.0",
+  "description": "Relay server for the Ambient Lyric & Cover Art Cast app",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "socket.io": "^4.7.5"
+  }
+}

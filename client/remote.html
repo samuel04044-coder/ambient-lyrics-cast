@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ambient Lyric Cast - Remote</title>
+  <link rel="stylesheet" href="/styles/shared.css">
+  <link rel="stylesheet" href="/styles/remote.css">
+</head>
+<body>
+
+  <h1>Remote</h1>
+
+  <!-- STEP 1: Enter the code shown on the TV -->
+  <section id="screen-pair" class="card">
+    <h2>Connect to your TV</h2>
+    <p class="muted" style="margin-bottom: 0.75rem;">Type the 4-digit code shown on the TV screen.</p>
+    <input id="code-input" type="tel" inputmode="numeric" maxlength="4" placeholder="0000" autocomplete="off">
+    <button id="connect-btn" class="btn primary">Connect</button>
+    <div id="pair-status" class="status"></div>
+  </section>
+
+  <!-- STEP 2: Choose where the music comes from -->
+  <section id="screen-source" class="hidden">
+    <div class="card">
+      <h2>Connected to room <span id="connected-code"></span></h2>
+      <p class="muted">Choose where the music comes from.</p>
+    </div>
+
+    <div class="card">
+      <button id="src-demo" class="btn primary">Try the Demo (no account needed)</button>
+      <p class="muted">Plays fake songs so you can test the TV display right away.</p>
+    </div>
+
+    <div class="card">
+      <h2>YouTube</h2>
+      <p class="muted" style="margin-bottom: 0.75rem;">Paste a YouTube or YouTube Music link (one song or a playlist).</p>
+      <input id="yt-link" type="text" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off" autocapitalize="off">
+      <button id="src-youtube" class="btn primary">Play from YouTube</button>
+    </div>
+
+    <div class="card">
+      <h2>Spotify</h2>
+      <p class="muted" style="margin-bottom: 0.75rem;">Paste your Spotify Client ID (see the README for how to get one).</p>
+      <input id="spotify-client-id" type="text" placeholder="Spotify Client ID" autocomplete="off" autocapitalize="off">
+      <p class="muted" style="margin-bottom: 0.75rem;">Redirect URI to add in the Spotify dashboard:<br><strong id="redirect-uri"></strong></p>
+      <button id="src-spotify" class="btn">Connect Spotify</button>
+    </div>
+
+    <div class="card">
+      <button id="src-apple" class="btn">Apple Music (coming soon)</button>
+    </div>
+
+    <div id="source-status" class="status"></div>
+  </section>
+
+  <!-- STEP 3: Now playing and controls -->
+  <section id="screen-playing" class="hidden">
+    <div id="yt-host"></div>
+    <div class="card">
+      <div class="now">
+        <img id="np-cover" alt="">
+        <div>
+          <div id="np-title">Nothing playing</div>
+          <div id="np-artist"></div>
+          <div id="np-lyric-status" class="muted"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="demo-controls" class="card hidden">
+      <button id="demo-play-pause" class="btn">Pause</button>
+      <button id="demo-next" class="btn">Next song</button>
+    </div>
+
+    <div id="manual-card" class="card hidden">
+      <h2>Wrong lyrics?</h2>
+      <p class="muted" style="margin-bottom: 0.75rem;">Type the real artist and song, like: Adele - Hello</p>
+      <input id="manual-input" type="text" placeholder="Artist - Song title" autocomplete="off">
+      <button id="manual-btn" class="btn">Search again</button>
+    </div>
+
+    <div class="card">
+      <h2>Lyric timing</h2>
+      <p class="muted">If the lyrics are early or late, nudge them here.</p>
+      <div class="offset-row">
+        <button id="offset-minus" class="btn">-0.5s</button>
+        <div id="offset-value">0.0s</div>
+        <button id="offset-plus" class="btn">+0.5s</button>
+      </div>
+      <button id="offset-reset" class="btn" style="margin-top: 0.75rem;">Reset timing</button>
+    </div>
+
+    <button id="stop-btn" class="btn danger">Stop and choose another source</button>
+  </section>
+
+  <!-- Socket.io library, then our own scripts (we will write these next) -->
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/adapters/adapterInterface.js"></script>
+  <script src="/js/adapters/demoAdapter.js"></script>
+  <script src="/js/adapters/youtubeAdapter.js"></script>
+  <script src="/js/adapters/spotifyAdapter.js"></script>
+  <script src="/js/adapters/appleMusicAdapter.js"></script>
+  <script src="/js/lyricsEngine.js"></script>
+  <script src="/js/remote.js"></script>
+</body>
+</html>

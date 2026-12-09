@@ -1,0 +1,157 @@
+/* Remote controller: designed for phones first */
+
+body {
+  padding: 1.25rem;
+  max-width: 28rem;
+  margin: 0 auto;
+}
+
+h1 {
+  font-size: 1.5rem;
+  margin: 0.5rem 0 1.5rem;
+}
+
+h2 {
+  font-size: 1.1rem;
+  margin-bottom: 0.75rem;
+}
+
+.card {
+  background: var(--bg-soft);
+  border: 1px solid #2a2a38;
+  border-radius: var(--radius);
+  padding: 1.25rem;
+  margin-bottom: 1rem;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.muted {
+  color: var(--text-dim);
+  font-size: 0.9rem;
+}
+
+.status {
+  margin-top: 0.75rem;
+  min-height: 1.2em;
+  font-size: 0.9rem;
+  color: var(--text-dim);
+}
+
+.status.error {
+  color: #ff6b6b;
+}
+
+/* ---------- Inputs and buttons ---------- */
+
+input[type="text"],
+input[type="tel"] {
+  width: 100%;
+  padding: 0.9rem 1rem;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid #34344a;
+  border-radius: 12px;
+  margin-bottom: 0.75rem;
+}
+
+#code-input {
+  font-size: 2rem;
+  text-align: center;
+  letter-spacing: 0.5rem;
+  font-weight: 700;
+}
+
+.btn {
+  display: block;
+  width: 100%;
+  padding: 0.9rem 1rem;
+  margin-bottom: 0.6rem;
+  background: #262636;
+  color: var(--text);
+  border: none;
+  border-radius: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn.primary {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.btn.danger {
+  background: #3a1f24;
+  color: #ff8a8a;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+}
+
+/* ---------- Now playing ---------- */
+
+.now {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+}
+
+#np-cover {
+  width: 5.5rem;
+  height: 5.5rem;
+  border-radius: 10px;
+  object-fit: cover;
+  background: #222;
+  flex-shrink: 0;
+}
+
+#np-title {
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+
+#np-artist {
+  color: var(--text-dim);
+}
+
+/* ---------- Lyric sync offset ---------- */
+
+.offset-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.offset-row .btn {
+  margin-bottom: 0;
+}
+
+#offset-value {
+  min-width: 6rem;
+  text-align: center;
+  font-weight: 700;
+}
+/* ---------- YouTube player ---------- */
+
+#yt-host {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  margin-bottom: 1rem;
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: #000;
+}
+
+#yt-host:empty {
+  display: none;
+}
+
+#yt-host iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}

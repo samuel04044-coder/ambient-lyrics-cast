@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ambient Lyric Cast - TV</title>
+  <link rel="stylesheet" href="/styles/shared.css">
+  <link rel="stylesheet" href="/styles/tv.css">
+</head>
+<body>
+
+  <!-- Background: two gradient layers that fade into each other -->
+  <div class="bg-layer" id="bg-a"></div>
+  <div class="bg-layer" id="bg-b"></div>
+  <div class="shade"></div>
+
+  <!-- Pairing screen: shows the 4-digit code until music starts -->
+  <div id="pairing">
+    <div class="title">Enter this code on your remote</div>
+    <div id="room-code">----</div>
+    <div class="hint" id="pairing-hint">On your phone, open the address below and type the code</div>
+    <div class="hint" id="remote-address"></div>
+  </div>
+
+  <!-- Player screen: cover on the left, lyrics on the right -->
+  <div id="player" class="hidden">
+    <div class="left">
+      <img id="cover" alt="">
+      <div id="title"></div>
+      <div id="artist"></div>
+      <div class="bar"><div id="progress"></div></div>
+    </div>
+    <div class="right">
+      <div class="lyrics" id="lyrics">
+        <div id="lyrics-track"></div>
+      </div>
+      <div id="no-lyrics" class="hidden">No synced lyrics for this song</div>
+    </div>
+  </div>
+
+  <!-- Socket.io client library (the server provides this file automatically) -->
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/tv.js"></script>
+</body>
+</html>
