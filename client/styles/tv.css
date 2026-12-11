@@ -112,7 +112,7 @@ body.lite .blob {
 }
 
 #room-code {
-  font-size: 22vh;
+  font-size: 18vh;
   font-weight: 800;
   letter-spacing: 3vh;
   padding-left: 3vh; /* balances the extra space after the last digit */
@@ -286,4 +286,40 @@ body.lite .blob {
   color: #fff;
   background: rgba(0, 0, 0, 0.55);
   border-radius: 0.6vh;
+}
+
+/* ---------- QR code on the pairing screen ---------- */
+
+.pair-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  margin-top: 4vh;
+}
+
+#qr-box {
+  width: 26vh;
+  height: 26vh;
+  padding: 1.2vh;
+  margin-right: 4vh;
+  background: #fff;
+  border-radius: 2vh;
+  box-sizing: border-box;
+}
+
+#qr {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated; /* keeps the squares sharp */
+}
+
+.pair-text {
+  max-width: 55vh;
+  text-align: left;
+}
+
+.pair-text .hint:first-child {
+  margin-top: 0;
 }

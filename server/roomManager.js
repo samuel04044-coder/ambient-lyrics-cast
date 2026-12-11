@@ -1,5 +1,7 @@
 // Manages temporary 4-digit rooms that pair a TV with a remote.
 
+const crypto = require("crypto");
+
 const ROOM_TTL_MS = 6 * 60 * 60 * 1000;   // a room expires after 6 hours of no activity
 const CLEANUP_EVERY_MS = 10 * 60 * 1000;  // check for expired rooms every 10 minutes
 
@@ -9,7 +11,7 @@ const rooms = new Map();
 function generateCode() {
   // Try random 4-digit codes until we find one that is not already used
   for (let i = 0; i < 1000; i++) {
-    const code = String(Math.floor(1000 + Math.random() * 9000));
+    const code = String(crypto.randomInt(100000, 1000000)); // 6 digits, hard to guess
     if (!rooms.has(code)) return code;
   }
   return null; // practically impossible unless thousands of rooms are open

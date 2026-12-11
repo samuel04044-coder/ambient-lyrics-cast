@@ -28,8 +28,13 @@
   <div id="pairing">
     <div class="title">Enter this code on your remote</div>
     <div id="room-code">----</div>
-    <div class="hint" id="pairing-hint">On your phone, open the address below and type the code</div>
-    <div class="hint" id="remote-address"></div>
+    <div class="pair-row">
+      <div id="qr-box" class="hidden"><img id="qr" alt="QR code to connect"></div>
+      <div class="pair-text">
+        <div class="hint" id="pairing-hint">Scan the QR code with your phone, or open this address and type the code</div>
+        <div class="hint" id="remote-address"></div>
+      </div>
+    </div>
   </div>
 
   <!-- Player screen: cover on the left, lyrics on the right -->
@@ -53,6 +58,7 @@
 
   <!-- Socket.io client library (the server provides this file automatically) -->
   <script src="/socket.io/socket.io.js"></script>
+  <script src="/vendor/qrcode.js"></script>
   <script src="/js/tv.js"></script>
 </body>
 </html>

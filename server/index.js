@@ -10,7 +10,9 @@ const CLIENT_DIR = path.join(__dirname, "..", "client");
 
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server);
+const io = new Server(server, {
+  maxHttpBufferSize: 512 * 1024 // refuse any single message bigger than 512 KB
+});
 
 // Serve everything in the client folder (html, css, js)
 app.use(express.static(CLIENT_DIR));
@@ -19,7 +21,57 @@ app.use(express.static(CLIENT_DIR));
 app.get("/tv", (req, res) => res.sendFile(path.join(CLIENT_DIR, "tv.html")));
 app.get("/remote", (req, res) => res.sendFile(path.join(CLIENT_DIR, "remote.html")));
 
-// Every socket in a room joins a channel named "room:4829" (for example)
+// The QR code library (installed with npm) is shared with the TV page from here
+app.get("/vendor/qrcode.js", (req, res) => {
+  res.sendFile(path.join(__dirname, "node_modules", "qrcode-generator", "dist", "qrcode.js"));
+});
+
+// ---------- Protection against guessing room codes ----------
+
+// Counts events per key (for example per person) inside a time window
+function makeLimiter(limit, windowMs) {
+  const hits = new Map();
+
+  function current(key) {
+    const entry = hits.get(key);
+    if (!entry || Date.now() > entry.resetAt) return null;
+    return entry;
+  }
+
+  const timer = setInterval(() => {
+    const now = Date.now();
+    for (const [key, entry] of hits) {
+      if (now > entry.resetAt) hits.delete(key);
+    }
+  }, 10 * 60 * 1000);
+  timer.unref();
+
+  return {
+    blocked(key) {
+      const entry = current(key);
+      return !!entry && entry.count >= limit;
+    },
+    add(key) {
+      const entry = current(key);
+      if (entry) entry.count++;
+      else hits.set(key, { count: 1, resetAt: Date.now() + windowMs });
+    }
+  };
+}
+
+const TEN_MINUTES = 10 * 60 * 1000;
+const wrongCodeLimiter = makeLimiter(8, TEN_MINUTES);      // 8 wrong codes per person
+const allWrongCodesLimiter = makeLimiter(300, TEN_MINUTES); // safety net for everyone together
+const newRoomLimiter = makeLimiter(10, TEN_MINUTES);       // 10 new rooms per person
+
+// The visitor's address. Render puts the real one in this header.
+function clientIp(socket) {
+  const forwarded = socket.handshake.headers["x-forwarded-for"];
+  if (forwarded) return String(forwarded).split(",")[0].trim();
+  return socket.handshake.address;
+}
+
+// Every socket in a room joins a channel named "room:482915" (for example)
 const channel = (code) => "room:" + code;
 
 // Tell everyone in the room how many TVs and remotes are connected
@@ -36,7 +88,15 @@ io.on("connection", (socket) => {
   // TV asks for a room. If it sends an old code that still exists, reuse it.
   socket.on("tv:join", (oldCode) => {
     let code = String(oldCode || "");
-    if (!rooms.roomExists(code)) code = rooms.createRoom();
+
+    if (!rooms.roomExists(code)) {
+      const ip = clientIp(socket);
+      if (newRoomLimiter.blocked(ip)) {
+        return socket.emit("room:error", "Too many new rooms from this network. Please wait a few minutes.");
+      }
+      newRoomLimiter.add(ip);
+      code = rooms.createRoom();
+    }
     if (!code) return socket.emit("room:error", "Could not create a room");
 
     socket.data.role = "tv";
@@ -53,12 +113,20 @@ io.on("connection", (socket) => {
     sendPresence(code);
   });
 
-  // Remote enters the 4-digit code shown on the TV
+  // Remote enters the 6-digit code shown on the TV
   socket.on("remote:join", (code, reply) => {
+    const answer = typeof reply === "function" ? reply : () => {};
+    const ip = clientIp(socket);
+
+    if (wrongCodeLimiter.blocked(ip) || allWrongCodesLimiter.blocked("all")) {
+      return answer({ ok: false, error: "Too many wrong codes. Please wait a few minutes and try again." });
+    }
+
     code = String(code || "").trim();
-    if (!rooms.roomExists(code)) {
-      if (typeof reply === "function") reply({ ok: false, error: "Room not found" });
-      return;
+    if (!/^\d{6}$/.test(code) || !rooms.roomExists(code)) {
+      wrongCodeLimiter.add(ip);
+      allWrongCodesLimiter.add("all");
+      return answer({ ok: false, error: "Room not found" });
     }
 
     socket.data.role = "remote";
@@ -66,7 +134,7 @@ io.on("connection", (socket) => {
     socket.join(channel(code));
     rooms.touchRoom(code);
 
-    if (typeof reply === "function") reply({ ok: true });
+    answer({ ok: true });
     sendPresence(code);
   });
 
@@ -74,7 +142,7 @@ io.on("connection", (socket) => {
   socket.on("remote:state", (state) => {
     if (socket.data.role !== "remote") return;
     const code = socket.data.code;
-    if (!code || !state || typeof state !== "object") return;
+    if (!code || !state || typeof state !== "object" || Array.isArray(state)) return;
 
     state.roomId = code;
     if (!rooms.setState(code, state)) return;

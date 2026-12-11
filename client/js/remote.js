@@ -59,6 +59,14 @@
   clientIdInput.value = load("spotifyClientId");
   if (roomCode) codeInput.value = roomCode;
 
+  // Opened from the TV's QR code: /remote?room=123456
+  var roomFromLink = (location.search.match(/[?&]room=(\d{6})/) || [])[1] || "";
+  if (roomFromLink) {
+    codeInput.value = roomFromLink;
+    roomCode = ""; // do not reuse an older saved room
+    history.replaceState(null, "", location.pathname);
+  }
+
   // ---------- Measuring the delay to the server ----------
   var halfLatencyMs = 0;
   function measureLatency() {
@@ -288,14 +296,21 @@
   }
 
   socket.on("connect", function () {
-    if (roomCode) joinRoom(roomCode, true);
+    if (roomFromLink) {
+      var linked = roomFromLink;
+      roomFromLink = "";
+      setStatus(pairStatus, "Connecting...");
+      joinRoom(linked, false);
+    } else if (roomCode) {
+      joinRoom(roomCode, true);
+    }
   });
 
   // ---------- Buttons ----------
   $("connect-btn").addEventListener("click", function () {
     var code = codeInput.value.trim();
-    if (!/^\d{4}$/.test(code)) {
-      setStatus(pairStatus, "Please enter the 4-digit code from the TV.", true);
+    if (!/^\d{6}$/.test(code)) {
+      setStatus(pairStatus, "Please enter the 6-digit code from the TV.", true);
       return;
     }
     setStatus(pairStatus, "Connecting...");

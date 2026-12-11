@@ -21,6 +21,8 @@
   var lyricsEl = $("lyrics");
   var trackEl = $("lyrics-track");
   var auroraLayers = [$("aurora-a"), $("aurora-b")];
+  var qrBoxEl = $("qr-box");
+  var qrEl = $("qr");
 
   // ---------- Settings you can change ----------
   var LEAD_MS = 250; // move to the next lyric this many ms early, so the slide finishes on time
@@ -84,6 +86,24 @@
   }
   function saveCode(code) {
     try { localStorage.setItem("roomCode", code); } catch (e) {}
+  }
+
+  // ---------- QR code on the pairing screen ----------
+  // Scanning it opens the remote page with the room code already filled in
+  function showQr(code) {
+    if (typeof qrcode !== "function" || !/^\d{6}$/.test(code)) {
+      qrBoxEl.classList.add("hidden");
+      return;
+    }
+    try {
+      var qr = qrcode(0, "M");
+      qr.addData(location.origin + "/remote?room=" + code);
+      qr.make();
+      qrEl.src = qr.createDataURL(8);
+      qrBoxEl.classList.remove("hidden");
+    } catch (e) {
+      qrBoxEl.classList.add("hidden");
+    }
   }
 
   // ---------- Switch between pairing screen and player screen ----------
@@ -431,10 +451,12 @@
     currentCode = code;
     saveCode(code);
     codeEl.textContent = code;
+    showQr(code);
   });
 
   socket.on("room:error", function (message) {
     codeEl.textContent = "----";
+    qrBoxEl.classList.add("hidden");
     addressEl.textContent = message;
   });
 
