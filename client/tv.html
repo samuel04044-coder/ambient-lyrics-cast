@@ -9,9 +9,19 @@
 </head>
 <body>
 
-  <!-- Background: two gradient layers that fade into each other -->
-  <div class="bg-layer" id="bg-a"></div>
-  <div class="bg-layer" id="bg-b"></div>
+  <!-- Moving color background: two layers that cross-fade when the song changes -->
+  <div class="aurora" id="aurora-a">
+    <div class="blob b1"></div>
+    <div class="blob b2"></div>
+    <div class="blob b3"></div>
+    <div class="blob b4"></div>
+  </div>
+  <div class="aurora" id="aurora-b">
+    <div class="blob b1"></div>
+    <div class="blob b2"></div>
+    <div class="blob b3"></div>
+    <div class="blob b4"></div>
+  </div>
   <div class="shade"></div>
 
   <!-- Pairing screen: shows the 4-digit code until music starts -->
@@ -25,10 +35,13 @@
   <!-- Player screen: cover on the left, lyrics on the right -->
   <div id="player" class="hidden">
     <div class="left">
-      <img id="cover" alt="">
+      <div class="cover-wrap">
+        <img id="cover" alt="">
+      </div>
       <div id="title"></div>
       <div id="artist"></div>
       <div class="bar"><div id="progress"></div></div>
+      <div class="times"><span id="time-now">0:00</span><span id="time-total"></span></div>
     </div>
     <div class="right">
       <div class="lyrics" id="lyrics">

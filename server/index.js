@@ -81,6 +81,11 @@ io.on("connection", (socket) => {
     socket.to(channel(code)).emit("state", state);
   });
 
+  // Lets each device measure its delay to the server
+  socket.on("latency:ping", (reply) => {
+    if (typeof reply === "function") reply();
+  });
+
   socket.on("disconnect", () => {
     if (socket.data.code) sendPresence(socket.data.code);
   });

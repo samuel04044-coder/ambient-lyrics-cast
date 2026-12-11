@@ -47,7 +47,10 @@
   var lastSent = null;        // what we last sent to the TV
   var lyricsCache = {};       // trackId -> lyric lines (for sources without lyrics)
   var lyricsLoading = {};
-  var offsetMs = parseInt(load("lyricOffsetMs"), 10) || 0;
+  var offsets = {};      // saved timing adjustment for each song (trackId -> ms)
+  try { offsets = JSON.parse(load("lyricOffsets") || "{}") || {}; } catch (e) { offsets = {}; }
+  var offsetMs = 0;      // adjustment for the song that is playing now
+  var offsetTrackId = "";
   var lastCover = null;
   var booted = false;
 
@@ -55,6 +58,33 @@
   $("redirect-uri").textContent = redirectUri;
   clientIdInput.value = load("spotifyClientId");
   if (roomCode) codeInput.value = roomCode;
+
+  // ---------- Measuring the delay to the server ----------
+  var halfLatencyMs = 0;
+  function measureLatency() {
+    var t0 = Date.now();
+    socket.emit("latency:ping", function () {
+      var half = (Date.now() - t0) / 2;
+      halfLatencyMs = halfLatencyMs ? Math.round(halfLatencyMs * 0.6 + half * 0.4) : Math.round(half);
+    });
+  }
+  socket.on("connect", measureLatency);
+  setInterval(function () { if (socket.connected) measureLatency(); }, 5000);
+
+  // ---------- Keeping the phone awake while music plays ----------
+  var wakeLock = null;
+  function keepAwake() {
+    if (!navigator.wakeLock || wakeLock) return;
+    navigator.wakeLock.request("screen").then(function (lock) {
+      wakeLock = lock;
+      lock.addEventListener("release", function () { wakeLock = null; });
+    }).catch(function () {});
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState !== "visible") return;
+    if (adapter) keepAwake();
+    if (latestState) push(latestState, true); // tell the TV the exact position again
+  });
 
   // ---------- Sending state to the TV ----------
   // Builds the message for the TV: fresh progress + lyrics shifted by the timing offset
@@ -78,6 +108,7 @@
     payload.progressMs = state.progressMs + (state.isPlaying ? nowMs - state.syncedAt : 0);
     payload.syncedAt = nowMs;
     payload.lyrics = shifted;
+    payload.latencyMs = halfLatencyMs;
     return payload;
   }
 
@@ -88,10 +119,10 @@
     if (state.isPlaying !== lastSent.isPlaying) return true;
 
     var sinceLast = state.syncedAt - lastSent.syncedAt;
-    if (sinceLast > 3000) return true;
+    if (sinceLast > 1500) return true;
 
     var expected = lastSent.progressMs + (state.isPlaying ? sinceLast : 0);
-    if (Math.abs(state.progressMs - expected) > 1200) return true; // user skipped/seeked
+    if (Math.abs(state.progressMs - expected) > 600) return true; // user skipped/seeked
     return false;
   }
 
@@ -134,6 +165,13 @@
   // ---------- Receiving updates from the adapter ----------
   function handleUpdate(state) {
     latestState = state;
+
+    // A different song started: load the timing adjustment saved for it
+    if (state.trackId !== offsetTrackId) {
+      offsetTrackId = state.trackId;
+      offsetMs = offsets[offsetTrackId] || 0;
+      showOffset();
+    }
 
     // Source has no lyrics of its own: look them up once per song
     var id = state.trackId;
@@ -191,6 +229,7 @@
     npArtist.textContent = "";
     npLyricStatus.textContent = "";
     showScreen("playing");
+    keepAwake();
     adapter.start(handleUpdate, handleError);
   }
 
@@ -334,13 +373,23 @@
     offsetValue.textContent = (offsetMs > 0 ? "+" : "") + seconds + "s";
   }
   function changeOffset(delta) {
+    if (!latestState) return;
     offsetMs = delta === 0 ? 0 : offsetMs + delta;
-    save("lyricOffsetMs", String(offsetMs));
+    if (offsetMs === 0) delete offsets[offsetTrackId];
+    else offsets[offsetTrackId] = offsetMs;
+
+    // Keep only the most recent 200 songs
+    var keys = Object.keys(offsets);
+    if (keys.length > 200) delete offsets[keys[0]];
+    save("lyricOffsets", JSON.stringify(offsets));
+
     showOffset();
-    if (latestState) push(latestState, true);
-  }
+    push(latestState, true);
+  } 
   $("offset-minus").addEventListener("click", function () { changeOffset(-500); });
   $("offset-plus").addEventListener("click", function () { changeOffset(500); });
   $("offset-reset").addEventListener("click", function () { changeOffset(0); });
+  $("offset-minus5").addEventListener("click", function () { changeOffset(-5000); });
+  $("offset-plus5").addEventListener("click", function () { changeOffset(5000); });
   showOffset();
 })();
