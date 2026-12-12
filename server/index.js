@@ -26,6 +26,33 @@ app.get("/vendor/qrcode.js", (req, res) => {
   res.sendFile(path.join(__dirname, "node_modules", "qrcode-generator", "dist", "qrcode.js"));
 });
 
+// ---------- Cover pictures ----------
+// TV browsers often cannot load pictures straight from Apple or YouTube,
+// so the TV asks this server to fetch them. Only these websites are allowed.
+const IMAGE_HOSTS = [/\.mzstatic\.com$/, /^i\.ytimg\.com$/, /^i9\.ytimg\.com$/];
+
+app.get("/img", async (req, res) => {
+  try {
+    const target = new URL(String(req.query.u || ""));
+    const allowed = target.protocol === "https:" && IMAGE_HOSTS.some((rx) => rx.test(target.hostname));
+    if (!allowed) return res.status(400).end();
+
+    const upstream = await fetch(target, { redirect: "error", signal: AbortSignal.timeout(6000) });
+    if (!upstream.ok) return res.status(502).end();
+
+    const type = upstream.headers.get("content-type") || "";
+    if (!type.startsWith("image/")) return res.status(415).end();
+
+    const data = Buffer.from(await upstream.arrayBuffer());
+    if (data.length > 3 * 1024 * 1024) return res.status(413).end();
+
+    res.set({ "Content-Type": type, "Cache-Control": "public, max-age=86400" });
+    res.send(data);
+  } catch (err) {
+    res.status(502).end();
+  }
+});
+
 // ---------- Protection against guessing room codes ----------
 
 // Counts events per key (for example per person) inside a time window
@@ -174,4 +201,4 @@ server.listen(PORT, "0.0.0.0", () => {
       }
     }
   }
-});
+}); 
