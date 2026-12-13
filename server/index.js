@@ -20,6 +20,7 @@ app.use(express.static(CLIENT_DIR));
 // Friendly page addresses: /tv and /remote
 app.get("/tv", (req, res) => res.sendFile(path.join(CLIENT_DIR, "tv.html")));
 app.get("/remote", (req, res) => res.sendFile(path.join(CLIENT_DIR, "remote.html")));
+app.get("/check", (req, res) => res.sendFile(path.join(CLIENT_DIR, "check.html")));
 
 // The QR code library (installed with npm) is shared with the TV page from here
 app.get("/vendor/qrcode.js", (req, res) => {
