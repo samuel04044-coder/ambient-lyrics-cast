@@ -11,6 +11,8 @@
     source: $("screen-source"),
     playing: $("screen-playing")
   };
+  var roomPill = $("room-pill");
+  var connectedCode = $("connected-code");
   var codeInput = $("code-input");
   var pairStatus = $("pair-status");
   var sourceStatus = $("source-status");
@@ -19,6 +21,9 @@
   var npTitle = $("np-title");
   var npArtist = $("np-artist");
   var npLyricStatus = $("np-lyric-status");
+  var npBar = $("np-bar");
+  var npTimeNow = $("np-time-now");
+  var npTimeTotal = $("np-time-total");
   var demoControls = $("demo-controls");
   var playPauseBtn = $("demo-play-pause");
   var offsetValue = $("offset-value");
@@ -34,10 +39,17 @@
     for (var key in screens) {
       screens[key].classList.toggle("hidden", key !== name);
     }
+    roomPill.classList.toggle("hidden", name === "pair");
   }
   function setStatus(el, message, isError) {
     el.textContent = message || "";
     el.classList.toggle("error", !!isError);
+  }
+  function fmt(ms) {
+    var s = Math.max(0, Math.floor(ms / 1000));
+    var m = Math.floor(s / 60);
+    s = s % 60;
+    return m + ":" + (s < 10 ? "0" : "") + s;
   }
 
   // ---------- Memory ----------
@@ -47,9 +59,9 @@
   var lastSent = null;        // what we last sent to the TV
   var lyricsCache = {};       // trackId -> lyric lines (for sources without lyrics)
   var lyricsLoading = {};
-  var offsets = {};      // saved timing adjustment for each song (trackId -> ms)
+  var offsets = {};           // saved timing adjustment for each song (trackId -> ms)
   try { offsets = JSON.parse(load("lyricOffsets") || "{}") || {}; } catch (e) { offsets = {}; }
-  var offsetMs = 0;      // adjustment for the song that is playing now
+  var offsetMs = 0;           // adjustment for the song that is playing now
   var offsetTrackId = "";
   var lastCover = null;
   var booted = false;
@@ -58,6 +70,9 @@
   $("redirect-uri").textContent = redirectUri;
   clientIdInput.value = load("spotifyClientId");
   if (roomCode) codeInput.value = roomCode;
+
+  // Spotify login only works on the computer running the server, opened as 127.0.0.1
+  if (location.hostname === "127.0.0.1") $("spotify-card").classList.remove("hidden");
 
   // Opened from the TV's QR code: /remote?room=123456
   var roomFromLink = (location.search.match(/[?&]room=(\d{6})/) || [])[1] || "";
@@ -120,7 +135,7 @@
     return payload;
   }
 
-  // Only send when something changed, plus a "heartbeat" every 3 seconds
+  // Only send when something changed, plus a "heartbeat" every 1.5 seconds
   function shouldSend(state) {
     if (!lastSent) return true;
     if (state.trackId !== lastSent.trackId) return true;
@@ -161,14 +176,23 @@
     npTitle.textContent = state.title || "Nothing playing";
     npArtist.textContent = state.artist || "";
     npLyricStatus.textContent = lyricStatusFor(state);
+    npTimeTotal.textContent = state.durationMs ? fmt(state.durationMs) : "";
     if (state.coverUrl !== lastCover) {
       lastCover = state.coverUrl;
       npCover.src = state.coverUrl || "";
     }
-    if (adapter && adapter.hasControls) {
-      playPauseBtn.textContent = state.isPlaying ? "Pause" : "Play";
-    }
+    playPauseBtn.classList.toggle("playing", !!state.isPlaying);
   }
+
+  // The progress bar moves by itself between updates
+  setInterval(function () {
+    if (!latestState) return;
+    var total = latestState.durationMs || 0;
+    var pos = latestState.progressMs + (latestState.isPlaying ? Date.now() - latestState.syncedAt : 0);
+    if (total && pos > total) pos = total;
+    npBar.style.width = (total ? (pos / total) * 100 : 0) + "%";
+    npTimeNow.textContent = fmt(pos);
+  }, 500);
 
   // ---------- Receiving updates from the adapter ----------
   function handleUpdate(state) {
@@ -219,6 +243,12 @@
     adapter = null;
     latestState = null;
     lastSent = null;
+    offsetTrackId = "";
+    offsetMs = 0;
+    showOffset();
+    npBar.style.width = "0%";
+    npTimeNow.textContent = "0:00";
+    npTimeTotal.textContent = "";
   }
 
   function startAdapter(newAdapter) {
@@ -236,6 +266,7 @@
     npTitle.textContent = "Starting...";
     npArtist.textContent = "";
     npLyricStatus.textContent = "";
+    npCover.removeAttribute("src");
     showScreen("playing");
     keepAwake();
     adapter.start(handleUpdate, handleError);
@@ -247,7 +278,7 @@
       if (res && res.ok) {
         roomCode = code;
         save("remoteRoomCode", code);
-        $("connected-code").textContent = code;
+        connectedCode.textContent = code;
         setStatus(pairStatus, "");
         lastSent = null;
         if (adapter) {
@@ -321,9 +352,22 @@
     startAdapter(createDemoAdapter());
   });
 
+  $("src-youtube").addEventListener("click", function () {
+    if (typeof createYouTubeAdapter !== "function") {
+      setStatus(sourceStatus, "YouTube support is not loaded. Please reload the page.", true);
+      return;
+    }
+    var source = parseYouTubeLink($("yt-link").value);
+    if (!source) {
+      setStatus(sourceStatus, "That does not look like a YouTube link.", true);
+      return;
+    }
+    startAdapter(createYouTubeAdapter(source));
+  });
+
   $("src-spotify").addEventListener("click", function () {
     if (typeof createSpotifyAdapter !== "function") {
-      setStatus(sourceStatus, "Spotify support is coming in the next step.", true);
+      setStatus(sourceStatus, "Spotify support is not loaded. Please reload the page.", true);
       return;
     }
     var clientId = clientIdInput.value.trim();
@@ -341,34 +385,6 @@
     }
   });
 
-  $("src-youtube").addEventListener("click", function () {
-    if (typeof createYouTubeAdapter !== "function") {
-      setStatus(sourceStatus, "YouTube support is not loaded. Check that youtubeAdapter.js is saved.", true);
-      return;
-    }
-    var source = parseYouTubeLink($("yt-link").value);
-    if (!source) {
-      setStatus(sourceStatus, "That does not look like a YouTube link.", true);
-      return;
-    }
-    startAdapter(createYouTubeAdapter(source));
-  });
-
-  $("manual-btn").addEventListener("click", function () {
-    var text = $("manual-input").value.trim();
-    if (!text || !adapter || !adapter.overrideInfo) return;
-    var match = text.match(/^(.+?)\s[-\u2013\u2014]\s(.+)$/);
-    adapter.overrideInfo(match ? match[1] : "", match ? match[2] : text);
-  });
-
-  $("src-apple").addEventListener("click", function () {
-    if (typeof createAppleMusicAdapter !== "function") {
-      setStatus(sourceStatus, "Apple Music support is coming soon.", true);
-      return;
-    }
-    startAdapter(createAppleMusicAdapter());
-  });
-
   $("stop-btn").addEventListener("click", function () {
     stopAdapter(true);
     showScreen("source");
@@ -381,8 +397,15 @@
     if (adapter && adapter.next) adapter.next();
   });
 
+  $("manual-btn").addEventListener("click", function () {
+    var text = $("manual-input").value.trim();
+    if (!text || !adapter || !adapter.overrideInfo) return;
+    var match = text.match(/^(.+?)\s[-\u2013\u2014]\s(.+)$/);
+    adapter.overrideInfo(match ? match[1] : "", match ? match[2] : text);
+  });
+
   // ---------- Lyric timing offset ----------
-  // "+" makes lyrics appear LATER. "-" makes them appear EARLIER.
+  // "+" makes lyrics appear LATER. "-" makes them appear EARLIER. Saved for each song.
   function showOffset() {
     var seconds = (offsetMs / 1000).toFixed(1);
     offsetValue.textContent = (offsetMs > 0 ? "+" : "") + seconds + "s";
@@ -400,7 +423,7 @@
 
     showOffset();
     push(latestState, true);
-  } 
+  }
   $("offset-minus").addEventListener("click", function () { changeOffset(-500); });
   $("offset-plus").addEventListener("click", function () { changeOffset(500); });
   $("offset-reset").addEventListener("click", function () { changeOffset(0); });

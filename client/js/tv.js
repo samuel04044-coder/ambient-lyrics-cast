@@ -1,8 +1,19 @@
 (function () {
   "use strict";
 
-  // ---------- Connect to the server ----------
-  var socket = io();
+  // ---------- Optional modes (add to the address) ----------
+  //   /tv?motion=1  slowly moving background and fancier lyric effects (needs a fast TV or computer)
+  //   /tv?debug=1   shows a small status line at the bottom left (helps to find problems)
+  var motion = /[?&]motion=1/.test(location.search);
+  var debugOn = /[?&]debug=1/.test(location.search);
+  var lastError = "";
+
+  if (debugOn) {
+    window.onerror = function (message, source, line) {
+      lastError = String(message) + " (line " + line + ")";
+    };
+  }
+  if (motion) document.body.className += " motion";
 
   function $(id) { return document.getElementById(id); }
 
@@ -11,7 +22,10 @@
   var playerEl = $("player");
   var codeEl = $("room-code");
   var addressEl = $("remote-address");
+  var qrBoxEl = $("qr-box");
+  var qrEl = $("qr");
   var coverEl = $("cover");
+  var coverLetterEl = $("cover-letter");
   var titleEl = $("title");
   var artistEl = $("artist");
   var progressEl = $("progress");
@@ -20,41 +34,38 @@
   var noLyricsEl = $("no-lyrics");
   var lyricsEl = $("lyrics");
   var trackEl = $("lyrics-track");
-  var auroraLayers = [$("aurora-a"), $("aurora-b")];
-  var qrBoxEl = $("qr-box");
-  var qrEl = $("qr");
+  var bgLayers = [$("bg-a"), $("bg-b")];
+
+  addressEl.textContent = location.protocol + "//" + location.host + "/remote";
+
+  if (typeof io !== "function") {
+    addressEl.textContent = "The connection library did not load. Please reload this page.";
+    return;
+  }
+
+  // ---------- Connect to the server ----------
+  var socket = io();
 
   // ---------- Settings you can change ----------
-  var LEAD_MS = 250; // move to the next lyric this many ms early, so the slide finishes on time
-
-  // ---------- Optional modes (add to the address) ----------
-  //   /tv?lite=1   stops the background from moving (for very weak TVs)
-  //   /tv?debug=1  shows a small status line at the bottom left
-  if (/[?&]lite=1/.test(location.search)) document.body.className += " lite";
-  var debugEl = null;
-  if (/[?&]debug=1/.test(location.search)) {
-    debugEl = document.createElement("div");
-    debugEl.id = "debug";
-    document.body.appendChild(debugEl);
-  }
+  var LEAD_MS = 500; // move to the next lyric this many ms early, so the highlight is not late
 
   // ---------- Memory ----------
   var track = null;          // the latest state sent by the remote
   var receivedAt = 0;        // TV clock reading that the state's position belongs to
   var lastMsgAt = 0;         // when the last message arrived (for the debug line)
   var currentCover = null;   // which cover is shown right now
+  var coverStage = 0;        // 0 = loading through our server, 1 = loading directly
+  var coverStatus = "none";
   var currentCode = null;
   var bgActive = 0;          // which of the two background layers is visible
   var lineEls = [];          // the lyric lines currently on screen
   var lyricsSignature = "";  // used to notice when the lyric text really changed
   var lastLyricIndex = -2;
   var forceInstant = true;   // jump (instead of slide) on the next lyric update
-  var lastTimeText = "";
+  var lastSecond = -1;
   var halfLatencyMs = 0;     // the TV's half of the trip to the server
 
-  addressEl.textContent = location.protocol + "//" + location.host + "/remote";
-
-  // A clock that only moves forward (falls back to Date.now on very old TVs)
+  // ---------- Small helpers that work on very old browsers ----------
   function now() {
     return (window.performance && performance.now) ? performance.now() : Date.now();
   }
@@ -68,6 +79,22 @@
     var m = Math.floor(s / 60);
     s = s % 60;
     return m + ":" + (s < 10 ? "0" : "") + s;
+  }
+
+  function setClass(el, name, on) {
+    var has = (" " + el.className + " ").indexOf(" " + name + " ") !== -1;
+    if (on && !has) {
+      el.className = el.className ? el.className + " " + name : name;
+    } else if (!on && has) {
+      el.className = (" " + el.className + " ").replace(" " + name + " ", " ").replace(/^\s+|\s+$/g, "");
+    }
+  }
+
+  // Cover pictures come through our own server first: TV browsers often cannot
+  // load pictures straight from other websites
+  function proxied(url) {
+    if (/^https?:\/\//i.test(url)) return "/img?u=" + encodeURIComponent(url);
+    return url;
   }
 
   // ---------- Measuring the delay to the server ----------
@@ -92,7 +119,7 @@
   // Scanning it opens the remote page with the room code already filled in
   function showQr(code) {
     if (typeof qrcode !== "function" || !/^\d{6}$/.test(code)) {
-      qrBoxEl.classList.add("hidden");
+      setClass(qrBoxEl, "hidden", true);
       return;
     }
     try {
@@ -100,24 +127,24 @@
       qr.addData(location.origin + "/remote?room=" + code);
       qr.make();
       qrEl.src = qr.createDataURL(8);
-      qrBoxEl.classList.remove("hidden");
+      setClass(qrBoxEl, "hidden", false);
     } catch (e) {
-      qrBoxEl.classList.add("hidden");
+      setClass(qrBoxEl, "hidden", true);
     }
   }
 
   // ---------- Switch between pairing screen and player screen ----------
   function showPairing() {
-    pairingEl.classList.remove("hidden");
-    playerEl.classList.add("hidden");
+    setClass(pairingEl, "hidden", false);
+    setClass(playerEl, "hidden", true);
   }
   function showPlayer() {
-    pairingEl.classList.add("hidden");
-    playerEl.classList.remove("hidden");
+    setClass(pairingEl, "hidden", true);
+    setClass(playerEl, "hidden", false);
   }
 
   // =====================================================
-  //  Moving background built from the cover colors
+  //  Background built from the cover colors
   // =====================================================
 
   function rgbToHsl(r, g, b) {
@@ -148,7 +175,7 @@
   // Looks at a small copy of the cover and returns up to 3 main colors (as hue/saturation/lightness).
   // Throws an error if the browser does not allow reading this image.
   function extractColors(img) {
-    var size = 32;
+    var size = 24;
     var canvas = document.createElement("canvas");
     canvas.width = size;
     canvas.height = size;
@@ -206,69 +233,111 @@
     return s < 0.12 ? s : clamp(s, 0.4, 0.85); // keep grey covers grey, make colors richer
   }
 
-  function hslCss(h, s, l) {
-    return "hsl(" + Math.round(h * 360) + "," + Math.round(s * 100) + "%," + Math.round(l * 100) + "%)";
+  // A color as plain text, in a solid version and a fully see-through version
+  function mk(h, s, l) {
+    var base = Math.round(h * 360) + "," + Math.round(s * 100) + "%," + Math.round(l * 100) + "%";
+    return { on: "hsla(" + base + ",1)", off: "hsla(" + base + ",0)", solid: "hsl(" + base + ")" };
   }
 
-  // Turns the cover colors into two dark base colors and four glowing blob colors
+  // Turns the cover colors into two dark base colors and three soft glows
   function buildPalette(colors) {
     var a = colors[0];
     var b = colors[1] || { h: (a.h + 0.07) % 1, s: a.s, l: a.l };
     var c = colors[2] || { h: (a.h + 0.93) % 1, s: a.s, l: a.l };
     return {
-      base1: hslCss(a.h, vivid(a.s), clamp(a.l * 0.45, 0.07, 0.17)),
-      base2: hslCss(b.h, vivid(b.s), clamp(b.l * 0.3, 0.04, 0.1)),
-      blob1: hslCss(a.h, vivid(a.s), clamp(a.l, 0.32, 0.5)),
-      blob2: hslCss(b.h, vivid(b.s), clamp(b.l, 0.3, 0.48)),
-      blob3: hslCss(c.h, vivid(c.s), clamp(c.l, 0.3, 0.5)),
-      blob4: hslCss((a.h + 0.06) % 1, vivid(a.s), clamp(a.l * 0.9, 0.28, 0.45))
+      base1: mk(a.h, vivid(a.s), clamp(a.l * 0.45, 0.07, 0.17)),
+      base2: mk(b.h, vivid(b.s), clamp(b.l * 0.3, 0.04, 0.1)),
+      glow1: mk(a.h, vivid(a.s), clamp(a.l, 0.3, 0.44)),
+      glow2: mk(b.h, vivid(b.s), clamp(b.l, 0.28, 0.42)),
+      glow3: mk(c.h, vivid(c.s), clamp(c.l, 0.28, 0.44))
     };
   }
 
   var FALLBACK_PALETTE = {
-    base1: "hsl(240,18%,13%)",
-    base2: "hsl(240,20%,6%)",
-    blob1: "hsl(240,22%,28%)",
-    blob2: "hsl(260,20%,24%)",
-    blob3: "hsl(220,22%,26%)",
-    blob4: "hsl(250,18%,22%)"
+    base1: mk(0.667, 0.18, 0.13),
+    base2: mk(0.667, 0.2, 0.06),
+    glow1: mk(0.667, 0.22, 0.26),
+    glow2: mk(0.72, 0.2, 0.22),
+    glow3: mk(0.62, 0.22, 0.24)
   };
 
-  // Paints the colors on the hidden layer, then fades it in over the visible one
+  // Paints a layer with the colors (written out directly, no CSS variables)
+  function paint(layer, p) {
+    layer.style.backgroundColor = p.base1.solid;
+    layer.style.backgroundImage =
+      "radial-gradient(circle at 20% 25%, " + p.glow1.on + " 0%, " + p.glow1.off + " 60%), " +
+      "radial-gradient(circle at 85% 80%, " + p.glow2.on + " 0%, " + p.glow2.off + " 65%), " +
+      "radial-gradient(circle at 82% 12%, " + p.glow3.on + " 0%, " + p.glow3.off + " 55%), " +
+      "linear-gradient(135deg, " + p.base1.solid + " 0%, " + p.base2.solid + " 100%)";
+  }
+
+  // Paints the hidden layer, then fades it in over the visible one
   function setBackground(p) {
     var next = 1 - bgActive;
-    var layer = auroraLayers[next];
-    layer.style.setProperty("--base1", p.base1);
-    layer.style.setProperty("--base2", p.base2);
-    layer.style.setProperty("--blob1", p.blob1);
-    layer.style.setProperty("--blob2", p.blob2);
-    layer.style.setProperty("--blob3", p.blob3);
-    layer.style.setProperty("--blob4", p.blob4);
-    layer.style.opacity = "1";
-    auroraLayers[bgActive].style.opacity = "0";
+    paint(bgLayers[next], p);
+    bgLayers[next].style.opacity = "1";
+    bgLayers[bgActive].style.opacity = "0";
     bgActive = next;
   }
 
+  // Reads the cover colors: first through our server, then directly
   function updateBackground(url) {
     if (!url) {
       setBackground(FALLBACK_PALETTE);
       return;
     }
-    // A separate copy of the image, loaded in a way that lets us read its colors
-    var img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = function () {
+    var attempts = /^https?:\/\//i.test(url) ? [proxied(url), url] : [url];
+
+    function tryNext(i) {
       if (url !== currentCover) return; // a newer song already replaced this one
-      var colors = null;
-      try { colors = extractColors(img); } catch (e) { colors = null; }
-      setBackground(colors ? buildPalette(colors) : FALLBACK_PALETTE);
-    };
-    img.onerror = function () {
-      if (url !== currentCover) return;
-      setBackground(FALLBACK_PALETTE);
-    };
-    img.src = url;
+      if (i >= attempts.length) {
+        setBackground(FALLBACK_PALETTE);
+        return;
+      }
+      var img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = function () {
+        if (url !== currentCover) return;
+        var colors = null;
+        try { colors = extractColors(img); } catch (e) { colors = null; }
+        if (colors) setBackground(buildPalette(colors));
+        else tryNext(i + 1);
+      };
+      img.onerror = function () { tryNext(i + 1); };
+      img.src = attempts[i];
+    }
+    tryNext(0);
   }
+
+  // =====================================================
+  //  Cover picture
+  // =====================================================
+
+  function showCover(url) {
+    coverStage = 0;
+    coverStatus = url ? "loading" : "none";
+    coverEl.style.visibility = "visible";
+    coverLetterEl.style.display = "none";
+    coverEl.src = url ? proxied(url) : "";
+  }
+
+  coverEl.onload = function () {
+    coverStatus = coverStage === 0 ? "ok (through server)" : "ok (direct)";
+    coverLetterEl.style.display = "none";
+  };
+
+  // If the picture fails: try loading it directly, and if that fails too show the first letter
+  coverEl.onerror = function () {
+    if (!currentCover) return;
+    if (coverStage === 0 && /^https?:\/\//i.test(currentCover)) {
+      coverStage = 1;
+      coverEl.src = currentCover;
+      return;
+    }
+    coverStatus = "failed";
+    coverEl.style.visibility = "hidden";
+    coverLetterEl.style.display = "block";
+  };
 
   // =====================================================
   //  Lyrics
@@ -358,21 +427,23 @@
     var delay = (state.latencyMs || 0) + halfLatencyMs;
     receivedAt = now() - clamp(delay, 0, 2000);
     lastMsgAt = now();
+    lastSecond = -1; // refresh the time and progress bar on the next tick
 
     if (state.coverUrl !== currentCover) {
       currentCover = state.coverUrl;
-      coverEl.src = state.coverUrl || "";
+      showCover(state.coverUrl);
       updateBackground(state.coverUrl);
     }
     titleEl.textContent = state.title || "";
     artistEl.textContent = state.artist || "";
+    coverLetterEl.textContent = (state.title || "").charAt(0).toUpperCase();
     timeTotalEl.textContent = state.durationMs ? fmt(state.durationMs) : "";
-    playerEl.classList.toggle("paused", !state.isPlaying);
+    setClass(playerEl, "paused", !state.isPlaying);
 
     var lyrics = state.lyrics || [];
     var hasLyrics = lyrics.length > 0;
-    lyricsEl.classList.toggle("hidden", !hasLyrics);
-    noLyricsEl.classList.toggle("hidden", hasLyrics);
+    setClass(lyricsEl, "hidden", !hasLyrics);
+    setClass(noLyricsEl, "hidden", hasLyrics);
 
     // Only rebuild the lines when the words changed (not on every refresh)
     var signature = state.trackId + "|" + lyrics.length + "|" +
@@ -385,50 +456,54 @@
     showPlayer();
   }
 
-  // ---------- Runs 10 times per second ----------
+  // ---------- Runs a few times per second ----------
   function tick() {
     if (!track) return;
     var pos = getPosition();
     var total = track.durationMs || 0;
 
-    progressEl.style.width = (total ? (pos / total) * 100 : 0) + "%";
-    var text = fmt(pos);
-    if (text !== lastTimeText) {
-      lastTimeText = text;
-      timeNowEl.textContent = text;
+    // The time and the progress bar only change once per second
+    var sec = Math.floor(pos / 1000);
+    if (sec !== lastSecond) {
+      lastSecond = sec;
+      timeNowEl.textContent = fmt(pos);
+      progressEl.style.width = (total ? clamp((pos / total) * 100, 0, 100) : 0) + "%";
     }
 
     var lyrics = track.lyrics || [];
-    var index = -1;
     if (lyrics.length > 0 && lineEls.length === lyrics.length) {
-      var lyricPos = pos + LEAD_MS;
-      index = findLyricIndex(lyrics, lyricPos);
-
+      var index = findLyricIndex(lyrics, pos + LEAD_MS);
       if (index !== lastLyricIndex || forceInstant) {
         var farJump = Math.abs(index - lastLyricIndex) > 6; // song skipped: do not slide across the whole song
         showLyricIndex(index, forceInstant || farJump);
         lastLyricIndex = index;
         forceInstant = false;
       }
-
-      // Sweep the brightness across the current line as it is sung
-      if (index >= 0) {
-        var start = lyrics[index].timeMs;
-        var gap = (lyrics[index + 1] ? lyrics[index + 1].timeMs : start + 6000) - start;
-        var duration = Math.min(Math.max(gap * 0.85, 900), 7000);
-        var p = clamp((lyricPos - start) / duration, 0, 1);
-        lineEls[index].style.setProperty("--p", Math.round(p * 100) + "%");
-      }
-    }
-
-    if (debugEl) {
-      debugEl.textContent = "pos " + (pos / 1000).toFixed(1) + "s | line " + index + "/" + lyrics.length +
-        " | " + (track.isPlaying ? "playing" : "paused") +
-        " | last update " + ((now() - lastMsgAt) / 1000).toFixed(1) + "s ago" +
-        " | delay " + Math.round((track.latencyMs || 0) + halfLatencyMs) + "ms";
     }
   }
-  setInterval(tick, 100);
+  setInterval(tick, motion ? 100 : 250);
+
+  // ---------- Debug line ----------
+  if (debugOn) {
+    var debugEl = document.createElement("div");
+    debugEl.id = "debug";
+    document.body.appendChild(debugEl);
+    var varsOk = !!(window.CSS && CSS.supports && CSS.supports("--a", "0"));
+
+    setInterval(function () {
+      var pos = getPosition();
+      var lyrics = track && track.lyrics ? track.lyrics.length : 0;
+      debugEl.textContent =
+        "pos " + (pos / 1000).toFixed(1) + "s | line " + lastLyricIndex + "/" + lyrics +
+        " | " + (track && track.isPlaying ? "playing" : "paused") +
+        " | update " + (track ? ((now() - lastMsgAt) / 1000).toFixed(1) : "-") + "s ago" +
+        " | delay " + Math.round((track ? track.latencyMs || 0 : 0) + halfLatencyMs) + "ms\n" +
+        "cover: " + coverStatus + " | motion: " + (motion ? "on" : "off") +
+        " | css variables: " + (varsOk ? "yes" : "no") + "\n" +
+        "error: " + (lastError || "none") + "\n" +
+        (navigator.userAgent || "").slice(0, 110);
+    }, 500);
+  }
 
   // Re-snap the lyrics after resizing or after the tab becomes visible again
   window.addEventListener("resize", function () { forceInstant = true; });
@@ -455,8 +530,8 @@
   });
 
   socket.on("room:error", function (message) {
-    codeEl.textContent = "----";
-    qrBoxEl.classList.add("hidden");
+    codeEl.textContent = "------";
+    setClass(qrBoxEl, "hidden", true);
     addressEl.textContent = message;
   });
 

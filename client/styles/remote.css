@@ -1,47 +1,105 @@
 /* Remote controller: designed for phones first */
 
 body {
-  padding: 1.25rem;
+  min-height: 100%;
+  padding: 1rem 1rem 2.5rem;
+  background:
+    radial-gradient(circle at 15% 0%, rgba(80, 100, 220, 0.28) 0%, rgba(80, 100, 220, 0) 50%),
+    radial-gradient(circle at 100% 25%, rgba(160, 70, 200, 0.22) 0%, rgba(160, 70, 200, 0) 45%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+.wrap {
   max-width: 28rem;
   margin: 0 auto;
-}
-
-h1 {
-  font-size: 1.5rem;
-  margin: 0.5rem 0 1.5rem;
-}
-
-h2 {
-  font-size: 1.1rem;
-  margin-bottom: 0.75rem;
-}
-
-.card {
-  background: var(--bg-soft);
-  border: 1px solid #2a2a38;
-  border-radius: var(--radius);
-  padding: 1.25rem;
-  margin-bottom: 1rem;
 }
 
 .hidden {
   display: none !important;
 }
 
+/* ---------- Top bar ---------- */
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0.25rem 0 1.25rem;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-weight: 700;
+  font-size: 1.05rem;
+  letter-spacing: -0.01em;
+}
+
+.dot {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #1db954, #5ad6ff);
+}
+
+.pill {
+  padding: 0.3rem 0.75rem;
+  font-size: 0.8rem;
+  color: var(--text-dim);
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+}
+
+.pill strong {
+  color: var(--text);
+  letter-spacing: 0.08rem;
+}
+
+/* ---------- Cards and text ---------- */
+
+.card {
+  margin-bottom: 1rem;
+  padding: 1.25rem;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 20px;
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+h1 {
+  margin-bottom: 0.4rem;
+  font-size: 1.6rem;
+  letter-spacing: -0.02em;
+}
+
+h2 {
+  margin-bottom: 0.35rem;
+  font-size: 1.05rem;
+}
+
 .muted {
+  margin-bottom: 0.9rem;
   color: var(--text-dim);
   font-size: 0.9rem;
 }
 
+.small {
+  font-size: 0.8rem;
+}
+
 .status {
-  margin-top: 0.75rem;
   min-height: 1.2em;
+  margin: 0.5rem 0.25rem 0;
   font-size: 0.9rem;
   color: var(--text-dim);
 }
 
 .status.error {
-  color: #ff6b6b;
+  color: #ff7b7b;
 }
 
 /* ---------- Inputs and buttons ---------- */
@@ -49,101 +107,68 @@ h2 {
 input[type="text"],
 input[type="tel"] {
   width: 100%;
-  padding: 0.9rem 1rem;
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid #34344a;
-  border-radius: 12px;
   margin-bottom: 0.75rem;
+  padding: 0.9rem 1rem;
+  color: var(--text);
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  outline: none;
+}
+
+input:focus {
+  border-color: rgba(120, 190, 255, 0.7);
 }
 
 #code-input {
   font-size: 2rem;
-  text-align: center;
-  letter-spacing: 0.5rem;
   font-weight: 700;
+  text-align: center;
+  letter-spacing: 0.45rem;
 }
 
 .btn {
   display: block;
   width: 100%;
-  padding: 0.9rem 1rem;
-  margin-bottom: 0.6rem;
-  background: #262636;
+  min-height: 3rem;
+  padding: 0.75rem 1rem;
   color: var(--text);
-  border: none;
-  border-radius: 12px;
   font-weight: 600;
+  background: rgba(255, 255, 255, 0.1);
+  border: none;
+  border-radius: 14px;
   cursor: pointer;
 }
 
 .btn.primary {
-  background: var(--accent);
   color: var(--accent-text);
+  background: linear-gradient(135deg, #2be06b, #1db954);
+}
+
+.btn.ghost {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 .btn.danger {
-  background: #3a1f24;
-  color: #ff8a8a;
-}
-
-.btn:disabled {
-  opacity: 0.5;
-}
-
-/* ---------- Now playing ---------- */
-
-.now {
-  display: flex;
-  gap: 1rem;
-  align-items: center;
-}
-
-#np-cover {
-  width: 5.5rem;
-  height: 5.5rem;
-  border-radius: 10px;
-  object-fit: cover;
-  background: #222;
-  flex-shrink: 0;
-}
-
-#np-title {
-  font-weight: 700;
-  font-size: 1.1rem;
-}
-
-#np-artist {
-  color: var(--text-dim);
-}
-
-/* ---------- Lyric sync offset ---------- */
-
-.offset-row {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
   margin-top: 0.5rem;
+  color: #ff8a8a;
+  background: rgba(255, 90, 90, 0.1);
 }
 
-.offset-row .btn {
-  margin-bottom: 0;
+.btn:active {
+  opacity: 0.75;
 }
 
-#offset-value {
-  min-width: 6rem;
-  text-align: center;
-  font-weight: 700;
-}
 /* ---------- YouTube player ---------- */
 
 #yt-host {
   width: 100%;
   aspect-ratio: 16 / 9;
   margin-bottom: 1rem;
-  border-radius: var(--radius);
   overflow: hidden;
   background: #000;
+  border-radius: 20px;
 }
 
 #yt-host:empty {
@@ -154,4 +179,127 @@ input[type="tel"] {
   width: 100%;
   height: 100%;
   border: 0;
+}
+
+/* ---------- Now playing ---------- */
+
+.now {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1.1rem;
+}
+
+#np-cover {
+  width: 5.6rem;
+  height: 5.6rem;
+  flex-shrink: 0;
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+}
+
+.info {
+  min-width: 0;
+}
+
+#np-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+#np-artist {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-dim);
+}
+
+#np-lyric-status {
+  margin: 0.35rem 0 0;
+}
+
+.bar {
+  height: 0.35rem;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 1rem;
+}
+
+#np-bar {
+  width: 0%;
+  height: 100%;
+  background: #fff;
+  border-radius: 1rem;
+}
+
+.times {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.4rem;
+  color: var(--text-dim);
+  font-size: 0.75rem;
+}
+
+/* ---------- Play, pause and next ---------- */
+
+.controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.6rem;
+  margin-top: 1.1rem;
+}
+
+.round {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 3.6rem;
+  height: 3.6rem;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.round.big {
+  width: 4.8rem;
+  height: 4.8rem;
+  color: #0b0b10;
+  background: #fff;
+}
+
+.round:active {
+  opacity: 0.75;
+}
+
+/* The button shows "play" when paused and "pause" while playing */
+.ico-pause { display: none; }
+.round.playing .ico-play { display: none; }
+.round.playing .ico-pause { display: block; }
+
+/* ---------- Lyric timing ---------- */
+
+.offset-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+
+.offset-row .btn {
+  flex: 1;
+}
+
+#offset-value {
+  flex: 1;
+  text-align: center;
+  font-size: 1.15rem;
+  font-weight: 700;
 }

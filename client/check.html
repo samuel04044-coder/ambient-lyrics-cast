@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ambient Lyric Cast - Check</title>
+<style>
+  html, body { margin: 0; background: #0b0b10; color: #f4f4f8; font-family: Arial, Helvetica, sans-serif; }
+  .wrap { max-width: 60rem; margin: 0 auto; padding: 3vh 4vw 6vh; }
+  h1 { margin: 0 0 1vh; font-size: 4vh; }
+  .note { margin: 0 0 2vh; color: #9a9aae; font-size: 2.2vh; }
+  .summary { margin: 2vh 0; font-size: 3vh; font-weight: bold; }
+  .row { display: block; padding: 1.4vh 0; border-top: 1px solid #23232f; font-size: 2.6vh; }
+  .name { font-weight: bold; }
+  .detail { display: block; margin-top: 0.4vh; color: #9a9aae; font-size: 2.1vh; word-break: break-word; }
+  .ok { color: #3ddc84; font-weight: bold; }
+  .fail { color: #ff6b6b; font-weight: bold; }
+  .run { color: #ffcc66; }
+  .info { color: #8ab4ff; font-weight: bold; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Ambient Lyric Cast: system check</h1>
+  <p class="note">Open this page on the device you want to test (TV, phone or laptop). It tests the server, the live connection, pairing, cover pictures and the lyric services. It creates one temporary test room, so please do not reload it more than a few times in 10 minutes.</p>
+  <div class="summary" id="summary">Running checks...</div>
+  <div id="results"></div>
+</div>
+
+<script>
+(function () {
+  var results = document.getElementById("results");
+  var summary = document.getElementById("summary");
+  var passed = 0, failed = 0, allDone = false;
+
+  function updateSummary() {
+    if (!allDone) { summary.textContent = "Running checks... (" + passed + " passed, " + failed + " failed so far)"; return; }
+    summary.textContent = failed === 0 ? "All " + passed + " checks passed." : passed + " passed, " + failed + " FAILED. See the red lines below.";
+    summary.className = "summary " + (failed === 0 ? "ok" : "fail");
+  }
+
+  function addRow(name) {
+    var row = document.createElement("div"); row.className = "row";
+    var label = document.createElement("span"); label.className = "name"; label.textContent = name;
+    var state = document.createElement("span"); state.className = "run"; state.textContent = "  ... running";
+    var detail = document.createElement("span"); detail.className = "detail";
+    row.appendChild(label); row.appendChild(state); row.appendChild(detail);
+    results.appendChild(row);
+    var finished = false;
+    return {
+      set: function (kind, text) {
+        if (finished) return;
+        finished = true;
+        state.className = kind;
+        state.textContent = "  " + (kind === "ok" ? "OK" : kind === "fail" ? "FAILED" : "INFO");
+        detail.textContent = text || "";
+        if (kind === "ok") passed++;
+        if (kind === "fail") failed++;
+        updateSummary();
+      }
+    };
+  }
+
+  function http(url, cb) {
+    var x = new XMLHttpRequest(), finished = false;
+    x.open("GET", url, true);
+    x.timeout = 10000;
+    x.onload = function () { if (!finished) { finished = true; cb(null, x); } };
+    x.onerror = function () { if (!finished) { finished = true; cb(new Error("network error"), x); } };
+    x.ontimeout = function () { if (!finished) { finished = true; cb(new Error("timed out after 10 seconds"), x); } };
+    x.send();
+  }
+
+  function loadScript(src, cb) {
+    var s = document.createElement("script");
+    s.src = src;
+    s.onload = function () { cb(true); };
+    s.onerror = function () { cb(false); };
+    document.head.appendChild(s);
+  }
+
+  function yn(v) { return v ? "yes" : "no"; }
+
+  // ---------- Information about this device ----------
+  function deviceInfo() {
+    var canvasOk = false;
+    try { var c = document.createElement("canvas"); var g = c.getContext && c.getContext("2d"); canvasOk = !!(g && g.getImageData); } catch (e) {}
+    var storageOk = false;
+    try { localStorage.setItem("t", "1"); localStorage.removeItem("t"); storageOk = true; } catch (e) {}
+    var varsOk = !!(window.CSS && CSS.supports && CSS.supports("--a", "0"));
+
+    var a = addRow("This device");
+    a.set("info", "screen " + window.innerWidth + " x " + window.innerHeight + " (pixel ratio " + (window.devicePixelRatio || 1) + ") | " + (navigator.userAgent || "unknown browser"));
+    var b = addRow("Browser features");
+    b.set("info", "WebSocket " + yn(window.WebSocket) + " | fetch " + yn(window.fetch) + " | Promise " + yn(window.Promise) +
+      " | canvas colors " + yn(canvasOk) + " | CSS variables " + yn(varsOk) + " | saved settings " + yn(storageOk) +
+      " | keep-awake " + yn(navigator.wakeLock));
+  }
+
+  // ---------- The checks ----------
+  function testServer(done) {
+    var row = addRow("Server answers");
+    http("/tv", function (err, x) {
+      if (err) row.set("fail", err.message);
+      else if (x.status === 200) row.set("ok", "the TV page responded");
+      else row.set("fail", "status " + x.status);
+      done();
+    });
+  }
+
+  function testSocket(done) {
+    var row = addRow("Live connection to the server");
+    if (typeof io !== "function") { row.set("fail", "the connection library did not load"); return done(); }
+    var s = io({ forceNew: true }), finished = false;
+    function end(kind, text) { if (finished) return; finished = true; clearTimeout(timer); try { s.disconnect(); } catch (e) {} row.set(kind, text); done(); }
+    var timer = setTimeout(function () { end("fail", "no connection within 10 seconds"); }, 10000);
+    s.on("connect_error", function (e) { end("fail", String(e && e.message ? e.message : e)); });
+    s.on("connect", function () {
+      var t0 = Date.now();
+      s.emit("latency:ping", function () {
+        var ms = Date.now() - t0;
+        var transport = (s.io && s.io.engine && s.io.engine.transport) ? s.io.engine.transport.name : "unknown";
+        end("ok", "round trip " + ms + " ms, using " + transport);
+      });
+    });
+  }
+
+  function testRelay(done) {
+    var row = addRow("Pairing and live updates (TV to remote)");
+    if (typeof io !== "function") { row.set("fail", "the connection library did not load"); return done(); }
+    var tv = io({ forceNew: true }), remote = io({ forceNew: true }), finished = false, code = "";
+    function end(kind, text) { if (finished) return; finished = true; clearTimeout(timer); try { tv.disconnect(); remote.disconnect(); } catch (e) {} row.set(kind, text); done(); }
+    var timer = setTimeout(function () { end("fail", "no answer within 10 seconds"); }, 10000);
+    tv.on("room:error", function (m) { end("fail", String(m)); });
+    tv.on("connect", function () { tv.emit("tv:join", ""); });
+    tv.on("state", function (s) { if (s && s.marker === "check") end("ok", "test room " + code + ": the remote joined and its update reached the TV"); });
+    tv.on("room:created", function (c) {
+      code = c;
+      remote.emit("remote:join", c, function (res) {
+        if (!res || !res.ok) return end("fail", "the remote could not join: " + (res && res.error));
+        remote.emit("remote:state", { trackId: "check", title: "check", marker: "check" });
+      });
+    });
+  }
+
+  function testCovers(done) {
+    var row = addRow("Cover pictures through the server");
+    http("/img?u=" + encodeURIComponent("https://i.ytimg.com/vi/jNQXAC9IOBw/hqdefault.jpg"), function (err, x) {
+      var type = x && x.getResponseHeader ? (x.getResponseHeader("content-type") || "") : "";
+      if (err) row.set("fail", err.message);
+      else if (x.status === 200 && type.indexOf("image/") === 0) row.set("ok", "a test picture was fetched (" + type + ")");
+      else row.set("fail", "status " + x.status + " " + type);
+      done();
+    });
+  }
+
+  function testLyrics(done) {
+    var row = addRow("Lyrics service (LRCLIB)");
+    http("https://lrclib.net/api/search?track_name=hello&artist_name=adele", function (err, x) {
+      if (err) { row.set("fail", err.message + " (the remote phone or laptop needs access to lrclib.net)"); return done(); }
+      var n = -1; try { n = JSON.parse(x.responseText).length; } catch (e) {}
+      if (x.status === 200 && n >= 0) row.set("ok", n + " results for a test search");
+      else row.set("fail", "status " + x.status);
+      done();
+    });
+  }
+
+  function testItunes(done) {
+    var row = addRow("Album cover search (iTunes)");
+    http("https://itunes.apple.com/search?media=music&entity=song&limit=1&term=adele+hello", function (err, x) {
+      if (err) { row.set("fail", err.message); return done(); }
+      var n = -1; try { n = JSON.parse(x.responseText).resultCount; } catch (e) {}
+      if (x.status === 200 && n >= 0) row.set("ok", "the music database answered");
+      else row.set("fail", "status " + x.status);
+      done();
+    });
+  }
+
+  function testYouTube(done) {
+    var row = addRow("YouTube player library");
+    if (window.YT && window.YT.Player) { row.set("ok", "already loaded"); return done(); }
+    var finished = false;
+    function end(kind, text) { if (finished) return; finished = true; clearTimeout(timer); row.set(kind, text); done(); }
+    var timer = setTimeout(function () { end("fail", "did not load within 10 seconds (is YouTube blocked on this network?)"); }, 10000);
+    window.onYouTubeIframeAPIReady = function () { end("ok", "the player library loaded"); };
+    loadScript("https://www.youtube.com/iframe_api", function (ok) { if (!ok) end("fail", "blocked or unreachable"); });
+  }
+
+  // ---------- Run everything one after another ----------
+  deviceInfo();
+  var tests = [testServer, testSocket, testRelay, testCovers, testLyrics, testItunes, testYouTube];
+  function next(i) {
+    if (i >= tests.length) { allDone = true; updateSummary(); return; }
+    tests[i](function () { next(i + 1); });
+  }
+  loadScript("/socket.io/socket.io.js", function () { next(0); });
+})();
+</script>
+</body>
+</html>
