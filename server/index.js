@@ -21,6 +21,7 @@ app.use(express.static(CLIENT_DIR));
 app.get("/tv", (req, res) => res.sendFile(path.join(CLIENT_DIR, "tv.html")));
 app.get("/remote", (req, res) => res.sendFile(path.join(CLIENT_DIR, "remote.html")));
 app.get("/check", (req, res) => res.sendFile(path.join(CLIENT_DIR, "check.html")));
+app.get("/check", (req, res) => res.sendFile(path.join(CLIENT_DIR, "check.html")));
 
 // The QR code library (installed with npm) is shared with the TV page from here
 app.get("/vendor/qrcode.js", (req, res) => {
@@ -39,7 +40,10 @@ app.get("/img", async (req, res) => {
     if (!allowed) return res.status(400).end();
 
     const upstream = await fetch(target, { redirect: "error", signal: AbortSignal.timeout(6000) });
-    if (!upstream.ok) return res.status(502).end();
+    if (!upstream.ok) {
+      console.log("Cover route problem: the image website answered with status", upstream.status);
+      return res.status(502).end();
+    }
 
     const type = upstream.headers.get("content-type") || "";
     if (!type.startsWith("image/")) return res.status(415).end();
@@ -50,6 +54,7 @@ app.get("/img", async (req, res) => {
     res.set({ "Content-Type": type, "Cache-Control": "public, max-age=86400" });
     res.send(data);
   } catch (err) {
+    console.log("Cover route problem:", err && err.message, err && err.cause ? "(" + (err.cause.code || err.cause.message) + ")" : "");
     res.status(502).end();
   }
 });
