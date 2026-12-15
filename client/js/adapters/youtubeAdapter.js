@@ -167,13 +167,15 @@
     return "YouTube could not play this video (error " + code + ").";
   }
 
-  function createYouTubeAdapter(source) {
+  function createYouTubeAdapter(initialSource) {
+    var source = initialSource;
     var player = null;
     var ready = false;
     var running = false;
     var timer = null;
     var onUpdate = null;
     var onError = null;
+    var onEnded = null;
 
     var currentVideoId = "";
     var meta = null;
@@ -181,6 +183,10 @@
     var resolveToken = 0;
     var override = null;
     var overrideCount = 0;
+    var holdUntil = 0;        // after a seek, wait until the player reports the new position
+    var endedFor = "";        // the video we already reported as finished
+    var waitingFor = "";      // after loading another song, ignore the old one until it changes
+    var waitUntil = 0;
 
     // ---------- Working out the song details for the current video ----------
     function beginResolve(data) {
@@ -226,13 +232,19 @@
     // Runs every second, and right away when the player changes state
     function tick() {
       if (!running || !player || !ready || typeof player.getVideoData !== "function") return;
+      if (Date.now() < holdUntil) return; // a seek is in progress
       var data = player.getVideoData() || {};
       if (!data.video_id) return;
+
+      // Another song was just loaded: do not report the old one again while the player switches
+      if (waitingFor && data.video_id === waitingFor && Date.now() < waitUntil) return;
+      waitingFor = "";
 
       if (data.video_id !== currentVideoId) {
         currentVideoId = data.video_id;
         override = null;
         meta = null;
+        endedFor = "";
         beginResolve(data);
         return;
       }
@@ -243,6 +255,21 @@
     function fail(message) {
       stop();
       if (onError) onError(message);
+    }
+
+    // The video finished. For a playlist, only report it when the last song is over.
+    function handleEnded() {
+      if (!onEnded || !running || !player) return;
+      if (endedFor === currentVideoId) return;
+      if (source.listId) {
+        try {
+          var list = player.getPlaylist ? player.getPlaylist() : null;
+          var index = player.getPlaylistIndex ? player.getPlaylistIndex() : -1;
+          if (list && list.length && index >= 0 && index < list.length - 1) return; // more songs are coming
+        } catch (e) {}
+      }
+      endedFor = currentVideoId;
+      onEnded();
     }
 
     // ---------- Creating the player ----------
@@ -262,7 +289,10 @@
             try { player.playVideo(); } catch (e) {}
             tick();
           },
-          onStateChange: function () { tick(); },
+          onStateChange: function (event) {
+            if (event && event.data === 0) handleEnded();
+            tick();
+          },
           onError: function (event) {
             if (source.listId && player && player.nextVideo) {
               player.nextVideo(); // skip a video that cannot be played
@@ -285,9 +315,10 @@
     }
 
     // ---------- Functions the remote page uses ----------
-    function start(updateCallback, errorCallback) {
+    function start(updateCallback, errorCallback, endedCallback) {
       onUpdate = updateCallback;
       onError = errorCallback;
+      onEnded = endedCallback || null;
       running = true;
 
       loadApi().then(function () {
@@ -320,6 +351,31 @@
       if (player && ready && player.nextVideo) player.nextVideo();
     }
 
+    // Jump to another position (in milliseconds)
+    function seek(ms) {
+      if (!player || !ready) return;
+      player.seekTo(Math.max(0, ms) / 1000, true);
+      holdUntil = Date.now() + 900;      // the player needs a moment to report the new position
+      setTimeout(tick, 950);
+    }
+
+    // Play another link in the same player (keeps playing without a new tap on phones)
+    function load(newSource) {
+      if (!player || !ready || !newSource) return;
+      source = newSource;
+      override = null;
+      waitingFor = currentVideoId;
+      waitUntil = Date.now() + 8000;
+      currentVideoId = "";
+      meta = null;
+      resolving = false;
+      resolveToken++;                    // forget any lookup still running for the old song
+      endedFor = "";
+      holdUntil = 0;
+      if (newSource.videoId) player.loadVideoById(newSource.videoId);
+      else player.loadPlaylist({ listType: "playlist", list: newSource.listId });
+    }
+
     // Lets the person type the real artist and song if the automatic guess was wrong
     function overrideInfo(artist, title) {
       if (!player || !ready) return;
@@ -332,10 +388,13 @@
       name: "youtube",
       hasControls: true,
       supportsManualSearch: true,
+      supportsQueue: true,
       start: start,
       stop: stop,
       togglePlay: togglePlay,
       next: next,
+      seek: seek,
+      load: load,
       overrideInfo: overrideInfo
     };
   }

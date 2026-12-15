@@ -27,6 +27,13 @@
   var demoControls = $("demo-controls");
   var playPauseBtn = $("demo-play-pause");
   var offsetValue = $("offset-value");
+  var seekBar = $("np-seek");
+  var barWrap = $("np-bar-wrap");
+  var banner = $("connection-banner");
+  var queueCard = $("queue-card");
+  var queueList = $("queue-list");
+  var queueEmpty = $("queue-empty");
+  var queueStatus = $("queue-status");
 
   // ---------- Small helpers ----------
   function load(key) {
@@ -65,6 +72,9 @@
   var offsetTrackId = "";
   var lastCover = null;
   var booted = false;
+  var seeking = false;        // true while the seek slider is being dragged
+  var queue = [];             // "Up next": [{ source: { videoId, listId }, title }]
+  var endedIdle = false;      // the song ended and nothing was queued
 
   var redirectUri = location.origin + "/remote";
   $("redirect-uri").textContent = redirectUri;
@@ -184,13 +194,19 @@
     playPauseBtn.classList.toggle("playing", !!state.isPlaying);
   }
 
-  // The progress bar moves by itself between updates
+  // The progress bar and the seek slider move by themselves between updates
+  function setSlider(percent) {
+    seekBar.value = String(Math.round(percent * 10));
+    seekBar.style.setProperty("--fill", percent + "%");
+  }
   setInterval(function () {
-    if (!latestState) return;
+    if (!latestState || seeking) return;
     var total = latestState.durationMs || 0;
     var pos = latestState.progressMs + (latestState.isPlaying ? Date.now() - latestState.syncedAt : 0);
     if (total && pos > total) pos = total;
-    npBar.style.width = (total ? (pos / total) * 100 : 0) + "%";
+    var percent = total ? (pos / total) * 100 : 0;
+    npBar.style.width = percent + "%";
+    setSlider(percent);
     npTimeNow.textContent = fmt(pos);
   }, 500);
 
@@ -226,8 +242,85 @@
 
   function handleError(message) {
     stopAdapter(false);
+    // A video that cannot be played is skipped when something is waiting in "Up next"
+    if (queue.length > 0) {
+      playNextFromQueue();
+      setStatus(queueStatus, "Skipped a video: " + (message || "it could not be played."), true);
+      return;
+    }
     showScreen("source");
     setStatus(sourceStatus, message || "Something went wrong.", true);
+  }
+
+  // ---------- "Up next" list (YouTube) ----------
+  function renderQueue() {
+    queueList.innerHTML = "";
+    queueEmpty.classList.toggle("hidden", queue.length > 0);
+    queue.forEach(function (item, index) {
+      var li = document.createElement("li");
+      var num = document.createElement("span");
+      num.className = "q-num";
+      num.textContent = String(index + 1);
+      var title = document.createElement("span");
+      title.className = "q-title";
+      title.textContent = item.title;
+      var remove = document.createElement("button");
+      remove.className = "q-remove";
+      remove.setAttribute("aria-label", "Remove from Up next");
+      remove.textContent = "\u2715";
+      remove.addEventListener("click", function () {
+        var i = queue.indexOf(item);
+        if (i !== -1) { queue.splice(i, 1); renderQueue(); }
+      });
+      li.appendChild(num);
+      li.appendChild(title);
+      li.appendChild(remove);
+      queueList.appendChild(li);
+    });
+  }
+
+  function resetQueue() {
+    queue = [];
+    endedIdle = false;
+    renderQueue();
+  }
+
+  // Looks up the title of a queued link through our server
+  function fetchTitle(item) {
+    var fallback = item.source.videoId ? "YouTube video" : "YouTube playlist";
+    if (typeof fetch !== "function") { item.title = fallback; renderQueue(); return; }
+    var query = item.source.videoId ? "v=" + encodeURIComponent(item.source.videoId) : "list=" + encodeURIComponent(item.source.listId);
+    fetch("/api/yt-info?" + query)
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (info) {
+        item.title = (info && info.title) ? (info.author ? info.title + " - " + info.author : info.title) : fallback;
+        renderQueue();
+      })
+      .catch(function () { item.title = fallback; renderQueue(); });
+  }
+
+  function addToQueue(source) {
+    var item = { source: source, title: "Loading title..." };
+    queue.push(item);
+    renderQueue();
+    fetchTitle(item);
+    if (endedIdle) playNextFromQueue(); // the last song already ended, so start right away
+  }
+
+  // Plays the next queued link. Returns false when the list is empty.
+  function playNextFromQueue() {
+    if (queue.length === 0) return false;
+    var item = queue.shift();
+    endedIdle = false;
+    renderQueue();
+    if (adapter && typeof adapter.load === "function") adapter.load(item.source); // same player: keeps playing on phones
+    else startAdapter(createYouTubeAdapter(item.source));
+    return true;
+  }
+
+  // The adapter says the song (or the whole playlist) has finished
+  function handleEnded() {
+    if (!playNextFromQueue()) endedIdle = true;
   }
 
   // ---------- Starting and stopping a music source ----------
@@ -247,6 +340,8 @@
     offsetMs = 0;
     showOffset();
     npBar.style.width = "0%";
+    setSlider(0);
+    seeking = false;
     npTimeNow.textContent = "0:00";
     npTimeTotal.textContent = "";
   }
@@ -263,13 +358,18 @@
     setStatus(sourceStatus, "");
     demoControls.classList.toggle("hidden", !adapter.hasControls);
     $("manual-card").classList.toggle("hidden", !adapter.supportsManualSearch);
+    var canSeek = typeof adapter.seek === "function";
+    seekBar.classList.toggle("hidden", !canSeek);
+    barWrap.classList.toggle("hidden", canSeek);
+    queueCard.classList.toggle("hidden", !adapter.supportsQueue);
+    setStatus(queueStatus, "");
     npTitle.textContent = "Starting...";
     npArtist.textContent = "";
     npLyricStatus.textContent = "";
     npCover.removeAttribute("src");
     showScreen("playing");
     keepAwake();
-    adapter.start(handleUpdate, handleError);
+    adapter.start(handleUpdate, handleError, handleEnded);
   }
 
   // ---------- Joining the TV's room ----------
@@ -326,7 +426,11 @@
       });
   }
 
+  socket.on("disconnect", function () { banner.classList.remove("hidden"); });
+  socket.on("connect_error", function () { banner.classList.remove("hidden"); });
+
   socket.on("connect", function () {
+    banner.classList.add("hidden");
     if (roomFromLink) {
       var linked = roomFromLink;
       roomFromLink = "";
@@ -349,6 +453,7 @@
   });
 
   $("src-demo").addEventListener("click", function () {
+    resetQueue();
     startAdapter(createDemoAdapter());
   });
 
@@ -362,6 +467,7 @@
       setStatus(sourceStatus, "That does not look like a YouTube link.", true);
       return;
     }
+    resetQueue();
     startAdapter(createYouTubeAdapter(source));
   });
 
@@ -386,6 +492,7 @@
   });
 
   $("stop-btn").addEventListener("click", function () {
+    resetQueue();
     stopAdapter(true);
     showScreen("source");
   });
@@ -394,7 +501,51 @@
     if (adapter && adapter.togglePlay) adapter.togglePlay();
   });
   $("demo-next").addEventListener("click", function () {
+    // With songs waiting in "Up next", the next button jumps to the first of them
+    if (adapter && adapter.supportsQueue && queue.length > 0) { playNextFromQueue(); return; }
     if (adapter && adapter.next) adapter.next();
+  });
+
+  $("queue-add").addEventListener("click", function () {
+    var source = typeof parseYouTubeLink === "function" ? parseYouTubeLink($("queue-link").value) : null;
+    if (!source) {
+      setStatus(queueStatus, "That does not look like a YouTube link.", true);
+      return;
+    }
+    if (queue.length >= 50) {
+      setStatus(queueStatus, "The list is full (50 songs).", true);
+      return;
+    }
+    $("queue-link").value = "";
+    setStatus(queueStatus, "");
+    addToQueue(source);
+  });
+
+  // ---------- Seek slider ----------
+  function seekMsFromSlider() {
+    var total = latestState && latestState.durationMs ? latestState.durationMs : 0;
+    return Math.round((parseInt(seekBar.value, 10) / 1000) * total);
+  }
+  // While dragging: show the time under the finger
+  seekBar.addEventListener("input", function () {
+    if (!latestState || !latestState.durationMs) return;
+    seeking = true;
+    npTimeNow.textContent = fmt(seekMsFromSlider());
+    seekBar.style.setProperty("--fill", (parseInt(seekBar.value, 10) / 10) + "%");
+  });
+  // On release: jump there
+  seekBar.addEventListener("change", function () {
+    if (!adapter || typeof adapter.seek !== "function" || !latestState || !latestState.durationMs) {
+      seeking = false;
+      return;
+    }
+    var ms = seekMsFromSlider();
+    adapter.seek(ms);
+    // Tell the TV straight away; the player confirms the exact position a moment later
+    latestState.progressMs = ms;
+    latestState.syncedAt = Date.now();
+    push(latestState, true);
+    setTimeout(function () { seeking = false; }, 600);
   });
 
   $("manual-btn").addEventListener("click", function () {

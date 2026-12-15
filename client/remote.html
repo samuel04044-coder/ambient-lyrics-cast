@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/styles/remote.css">
 </head>
 <body>
+<div id="connection-banner" class="hidden">Connection lost. Reconnecting...</div>
 <div class="wrap">
 
   <header class="top">
@@ -66,7 +67,8 @@
         </div>
       </div>
 
-      <div class="bar"><div id="np-bar"></div></div>
+      <div class="bar" id="np-bar-wrap"><div id="np-bar"></div></div>
+      <input id="np-seek" class="seek hidden" type="range" min="0" max="1000" step="1" value="0" aria-label="Seek in the song">
       <div class="times"><span id="np-time-now">0:00</span><span id="np-time-total"></span></div>
 
       <div id="demo-controls" class="controls hidden">
@@ -78,6 +80,15 @@
           <svg viewBox="0 0 24 24" width="26" height="26"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" fill="currentColor"/></svg>
         </button>
       </div>
+    </div>
+
+    <div id="queue-card" class="card hidden">
+      <h2>Up next</h2>
+      <ul id="queue-list"></ul>
+      <p id="queue-empty" class="muted small">Nothing queued yet. Add a link and it plays when this song ends.</p>
+      <input id="queue-link" type="text" placeholder="Paste another YouTube link" autocomplete="off" autocapitalize="off" autocorrect="off">
+      <button id="queue-add" class="btn ghost">Add to Up next</button>
+      <div id="queue-status" class="status"></div>
     </div>
 
     <div id="manual-card" class="card hidden">

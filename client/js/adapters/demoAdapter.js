@@ -148,6 +148,13 @@
 
       next: function () {
         goToSong(songIndex + 1);
+      },
+
+      // Jump to another position (in milliseconds)
+      seek: function (ms) {
+        progressAtMark = Math.max(0, ms);
+        markTime = Date.now();
+        emit();
       }
     };
   }

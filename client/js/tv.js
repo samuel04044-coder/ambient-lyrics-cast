@@ -35,6 +35,7 @@
   var lyricsEl = $("lyrics");
   var trackEl = $("lyrics-track");
   var bgLayers = [$("bg-a"), $("bg-b")];
+  var bannerEl = $("connection-banner");
 
   addressEl.textContent = location.protocol + "//" + location.host + "/remote";
 
@@ -483,6 +484,20 @@
   }
   setInterval(tick, motion ? 100 : 250);
 
+  // ---------- Keep the screen awake ----------
+  // Works only in browsers that support it; many TV browsers do not.
+  var wakeLock = null;
+  function keepAwake() {
+    if (!navigator.wakeLock || wakeLock) return;
+    try {
+      navigator.wakeLock.request("screen").then(function (lock) {
+        wakeLock = lock;
+        lock.addEventListener("release", function () { wakeLock = null; });
+      }).catch(function () {});
+    } catch (e) {}
+  }
+  keepAwake();
+
   // ---------- Debug line ----------
   if (debugOn) {
     var debugEl = document.createElement("div");
@@ -499,7 +514,8 @@
         " | update " + (track ? ((now() - lastMsgAt) / 1000).toFixed(1) : "-") + "s ago" +
         " | delay " + Math.round((track ? track.latencyMs || 0 : 0) + halfLatencyMs) + "ms\n" +
         "cover: " + coverStatus + " | motion: " + (motion ? "on" : "off") +
-        " | css variables: " + (varsOk ? "yes" : "no") + "\n" +
+        " | css variables: " + (varsOk ? "yes" : "no") +
+        " | keep-awake: " + (wakeLock ? "on" : (navigator.wakeLock ? "off" : "not supported")) + "\n" +
         "error: " + (lastError || "none") + "\n" +
         (navigator.userAgent || "").slice(0, 110);
     }, 500);
@@ -508,14 +524,19 @@
   // Re-snap the lyrics after resizing or after the tab becomes visible again
   window.addEventListener("resize", function () { forceInstant = true; });
   document.addEventListener("visibilitychange", function () {
-    if (!document.hidden) forceInstant = true;
+    if (!document.hidden) { forceInstant = true; keepAwake(); }
   });
 
   // ---------- Messages from the server ----------
   // On first connect and after any reconnect, ask for a room
+  socket.on("disconnect", function () { setClass(bannerEl, "hidden", false); });
+  socket.on("connect_error", function () { setClass(bannerEl, "hidden", false); });
+
   socket.on("connect", function () {
+    setClass(bannerEl, "hidden", true);
     socket.emit("tv:join", getSavedCode());
     measureLatency();
+    keepAwake();
   });
 
   socket.on("room:created", function (code) {

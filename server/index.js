@@ -21,7 +21,6 @@ app.use(express.static(CLIENT_DIR));
 app.get("/tv", (req, res) => res.sendFile(path.join(CLIENT_DIR, "tv.html")));
 app.get("/remote", (req, res) => res.sendFile(path.join(CLIENT_DIR, "remote.html")));
 app.get("/check", (req, res) => res.sendFile(path.join(CLIENT_DIR, "check.html")));
-app.get("/check", (req, res) => res.sendFile(path.join(CLIENT_DIR, "check.html")));
 
 // The QR code library (installed with npm) is shared with the TV page from here
 app.get("/vendor/qrcode.js", (req, res) => {
@@ -55,6 +54,41 @@ app.get("/img", async (req, res) => {
     res.send(data);
   } catch (err) {
     console.log("Cover route problem:", err && err.message, err && err.cause ? "(" + (err.cause.code || err.cause.message) + ")" : "");
+    res.status(502).end();
+  }
+});
+
+// ---------- Song titles for the "Up next" list ----------
+// Asks YouTube for the title of a video or playlist (the browser cannot do this itself)
+const infoLimiter = makeLimiter(60, 10 * 60 * 1000); // 60 lookups per person per 10 minutes
+
+app.get("/api/yt-info", async (req, res) => {
+  const forwarded = req.headers["x-forwarded-for"];
+  const ip = forwarded ? String(forwarded).split(",")[0].trim() : req.socket.remoteAddress;
+  if (infoLimiter.blocked(ip)) return res.status(429).end();
+  infoLimiter.add(ip);
+
+  const v = String(req.query.v || "");
+  const list = String(req.query.list || "");
+  let pageUrl;
+  if (/^[\w-]{11}$/.test(v)) pageUrl = "https://www.youtube.com/watch?v=" + v;
+  else if (/^[\w-]{10,64}$/.test(list)) pageUrl = "https://www.youtube.com/playlist?list=" + list;
+  else return res.status(400).end();
+
+  try {
+    const upstream = await fetch(
+      "https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent(pageUrl),
+      { redirect: "error", signal: AbortSignal.timeout(6000) }
+    );
+    if (!upstream.ok) {
+      console.log("Title lookup problem: YouTube answered with status", upstream.status);
+      return res.status(502).end();
+    }
+    const info = await upstream.json();
+    res.set("Cache-Control", "public, max-age=3600");
+    res.json({ title: String(info.title || ""), author: String(info.author_name || "") });
+  } catch (err) {
+    console.log("Title lookup problem:", err && err.message);
     res.status(502).end();
   }
 });
@@ -207,4 +241,4 @@ server.listen(PORT, "0.0.0.0", () => {
       }
     }
   }
-}); 
+});

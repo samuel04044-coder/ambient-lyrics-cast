@@ -145,11 +145,22 @@
 
   function testCovers(done) {
     var row = addRow("Cover pictures through the server");
-    http("/img?u=" + encodeURIComponent("https://i.ytimg.com/vi/jNQXAC9IOBw/hqdefault.jpg"), function (err, x) {
+    http("/img?u=" + encodeURIComponent("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"), function (err, x) {
       var type = x && x.getResponseHeader ? (x.getResponseHeader("content-type") || "") : "";
       if (err) row.set("fail", err.message);
       else if (x.status === 200 && type.indexOf("image/") === 0) row.set("ok", "a test picture was fetched (" + type + ")");
       else row.set("fail", "status " + x.status + " " + type);
+      done();
+    });
+  }
+
+  function testTitles(done) {
+    var row = addRow("Song titles for the Up next list");
+    http("/api/yt-info?v=dQw4w9WgXcQ", function (err, x) {
+      if (err) { row.set("fail", err.message); return done(); }
+      var title = ""; try { title = JSON.parse(x.responseText).title; } catch (e) {}
+      if (x.status === 200 && title) row.set("ok", "found: " + title);
+      else row.set("fail", "status " + x.status + " (the server could not get the title from YouTube)");
       done();
     });
   }
@@ -188,7 +199,7 @@
 
   // ---------- Run everything one after another ----------
   deviceInfo();
-  var tests = [testServer, testSocket, testRelay, testCovers, testLyrics, testItunes, testYouTube];
+  var tests = [testServer, testSocket, testRelay, testCovers, testTitles, testLyrics, testItunes, testYouTube];
   function next(i) {
     if (i >= tests.length) { allDone = true; updateSummary(); return; }
     tests[i](function () { next(i + 1); });

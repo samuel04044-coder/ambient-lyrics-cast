@@ -324,3 +324,19 @@ body.motion .line.current {
   background: rgba(0, 0, 0, 0.7);
   border-radius: 0.6vh;
 }
+
+/* ---------- Connection banner ---------- */
+
+#connection-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 20;
+  width: 100%;
+  padding: 1.2vh 0;
+  color: #fff;
+  font-size: 2.4vh;
+  font-weight: 700;
+  text-align: center;
+  background: #c62828;
+}
